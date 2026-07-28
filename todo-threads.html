@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Threads To-Do</title>
+<style>
+  :root{
+    --pink:#e79aa8;
+    --pink-dark:#c96b7d;
+    --pink-soft:#fff1f4;
+    --pink-line:#f0c3cd;
+    --emergency:#d94f63;
+    --ink:#3a3630;
+    --paper:#fffdfb;
+    --ease:cubic-bezier(.22,1,.36,1);
+    --ease-fast:cubic-bezier(.4,0,.2,1);
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
+    background:var(--paper);
+    color:var(--ink);
+    display:flex;
+    height:100vh;
+    overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  button, input, select{ font-family:inherit; }
+  button{ -webkit-tap-highlight-color:transparent; }
+
+  /* ---------- Global smooth motion ---------- */
+  button, .thread-item, .todo, .calDay, .prio-chip, input, select, .clock-card, .tz-option{
+    transition: background-color .2s var(--ease-fast),
+                color .2s var(--ease-fast),
+                border-color .2s var(--ease-fast),
+                transform .25s var(--ease),
+                box-shadow .25s var(--ease),
+                opacity .2s var(--ease-fast);
+  }
+  button{ cursor:pointer; }
+  button:active, .prio-chip:active{ transform: scale(.95); }
+  .thread-item:active{ transform: scale(.98); }
+
+  @keyframes fadeSlideIn{
+    from{ opacity:0; transform: translateY(8px) scale(.98); }
+    to{ opacity:1; transform: translateY(0) scale(1); }
+  }
+  @keyframes fadeSlideOut{
+    from{ opacity:1; transform: translateY(0) scale(1); max-height:80px; margin-bottom:9px;}
+    to{ opacity:0; transform: translateY(-4px) scale(.97); max-height:0; margin-bottom:0; padding-top:0; padding-bottom:0;}
+  }
+  @keyframes fadeIn{ from{opacity:0;} to{opacity:1;} }
+  #threadTitle, #todoList{ animation: fadeSlideIn .4s var(--ease); }
+  .todo{ animation: fadeSlideIn .35s var(--ease); overflow:hidden; }
+  .todo.removing{ animation: fadeSlideOut .28s var(--ease-fast) forwards; pointer-events:none; }
+  .thread-item{ animation: fadeSlideIn .3s var(--ease); }
+  .clock-card{ animation: fadeSlideIn .3s var(--ease); }
+
+  /* ---------- Sidebar ---------- */
+  #sidebar{
+    width:220px;
+    background:var(--pink-soft);
+    border-right:1px solid var(--pink-line);
+    padding:16px 12px;
+    overflow-y:auto;
+    flex-shrink:0;
+  }
+  #sidebar{ scroll-behavior:smooth; }
+  #sidebar h1{
+    font-size:19px;
+    font-weight:600;
+    margin:0 0 14px 4px;
+    color:var(--pink-dark);
+    letter-spacing:.2px;
+  }
+  .thread-item{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    padding:9px 10px;
+    margin-bottom:6px;
+    border-radius:10px;
+    cursor:pointer;
+    border:1px solid transparent;
+  }
+  .thread-item:hover{background:#ffe3e9; transform:translateX(4px) scale(1.02); box-shadow:0 4px 14px rgba(201,107,125,.16);}
+  .thread-item.active{
+    background:#ffffff;
+    border-color:var(--pink);
+    box-shadow:0 2px 10px rgba(201,107,125,.15);
+  }
+  .thread-name{font-size:14.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .thread-count{
+    font-size:11px;
+    background:var(--pink);
+    color:white;
+    border-radius:8px;
+    padding:1px 7px;
+    font-weight:600;
+  }
+  .del-thread{
+    background:none;border:none;color:#c9a3ac;cursor:pointer;font-size:13px;margin-left:4px;
+    padding:2px 4px; border-radius:6px; line-height:1;
+  }
+  .del-thread:hover{color:white; background:var(--emergency); transform:scale(1.1);}
+  #addThreadBtn{
+    width:100%;
+    margin-top:8px;
+    padding:8px;
+    border:1.5px dashed var(--pink);
+    background:none;
+    border-radius:10px;
+    font-size:13.5px;
+    font-weight:600;
+    color:var(--pink-dark);
+  }
+  #addThreadBtn:hover{background:#ffe3e9; transform:translateY(-1px); box-shadow:0 4px 10px rgba(201,107,125,.15);}
+
+  /* ---------- Main ---------- */
+  #main{
+    flex:1;
+    display:flex;
+    flex-direction:column;
+    overflow:hidden;
+  }
+  #topbar{
+    display:flex;
+    align-items:flex-start;
+    justify-content:space-between;
+    padding:12px 20px;
+    border-bottom:1px solid var(--pink-line);
+    gap:16px;
+    flex-wrap:wrap;
+  }
+  .clocks{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start;}
+  .clock-card{
+    position:relative;
+    background:var(--pink-soft);
+    border:1px solid var(--pink-line);
+    border-radius:12px;
+    padding:6px 12px;
+    text-align:center;
+    min-width:108px;
+  }
+  .clock-card .label{font-size:11px;color:var(--pink-dark);font-weight:600;white-space:nowrap;}
+  .clock-card .time{font-size:18px;font-weight:600;letter-spacing:.3px;}
+  .clock-card .remove-clock{
+    position:absolute;top:-6px;right:-6px;
+    width:16px;height:16px;border-radius:50%;
+    background:var(--emergency);color:white;border:none;
+    font-size:10px;line-height:1;display:none;
+    align-items:center;justify-content:center;cursor:pointer;
+  }
+  .clock-card:hover .remove-clock{display:flex;}
+  .clock-card:hover{transform:translateY(-2px); box-shadow:0 6px 16px rgba(201,107,125,.18);}
+
+  .tz-combo{ position:relative; min-width:150px; }
+  .tz-combo input{
+    border:1px dashed var(--pink);
+    background:var(--pink-soft);
+    color:var(--pink-dark);
+    font-size:12.5px;
+    width:150px;
+    padding:6px 10px;
+    outline:none;
+    border-radius:12px;
+    height:31px;
+  }
+  .tz-combo input:focus{ border-style:solid; background:white; box-shadow:0 0 0 3px rgba(231,154,168,.25); }
+  .tz-combo input::placeholder{ color:var(--pink-dark); opacity:.65; }
+  .tz-dropdown{
+    position:absolute;top:38px;left:0;
+    width:260px;max-height:280px;overflow-y:auto;
+    background:white;
+    border:1px solid var(--pink-line);
+    border-radius:12px;
+    box-shadow:0 10px 30px rgba(0,0,0,.14);
+    z-index:60;
+    opacity:0;transform:translateY(-8px) scale(.98);pointer-events:none;
+    transition:opacity .2s var(--ease), transform .2s var(--ease);
+  }
+  .tz-dropdown.open{ opacity:1;transform:translateY(0) scale(1);pointer-events:auto; }
+  .tz-option{
+    padding:8px 12px;font-size:13px;cursor:pointer;text-align:left;
+    display:flex; justify-content:space-between; gap:8px; align-items:baseline;
+  }
+  .tz-option .city{font-weight:600;}
+  .tz-option .off{font-size:11px;color:#b98793;white-space:nowrap;}
+  .tz-option:hover, .tz-option.hi{ background:var(--pink-soft); }
+  .tz-option.none{color:#bbb; cursor:default;}
+  .tz-option.none:hover{background:none;}
+
+  #calBtn, #bellBtn{
+    background:var(--pink);
+    color:white;
+    border:none;
+    border-radius:10px;
+    padding:8px 14px;
+    font-size:13.5px;
+    font-weight:600;
+    position:relative;
+    height:31px;
+  }
+  #calBtn:hover, #bellBtn:hover{background:var(--pink-dark); transform:translateY(-2px); box-shadow:0 6px 14px rgba(201,107,125,.3);}
+  #bellCount{
+    position:absolute;top:-6px;right:-6px;
+    background:var(--emergency);
+    color:white;
+    border-radius:50%;
+    font-size:10px;
+    width:17px;height:17px;
+    display:flex;align-items:center;justify-content:center;
+    font-weight:700;
+  }
+
+  #content{
+    flex:1;
+    overflow-y:auto;
+    padding:20px 30px;
+  }
+  #threadTitle{
+    font-size:22px;
+    font-weight:700;
+    color:var(--pink-dark);
+    margin-bottom:14px;
+  }
+
+  .addTodoRow{
+    display:flex;
+    flex-wrap:wrap;
+    gap:8px;
+    margin-bottom:20px;
+    align-items:center;
+  }
+  .addTodoRow input[type=text]{
+    flex:1;
+    min-width:180px;
+    padding:9px 12px;
+    border:1.5px solid var(--pink-line);
+    border-radius:10px;
+    font-size:14px;
+  }
+  .addTodoRow input[type=text]:focus, .addTodoRow input[type=datetime-local]:focus{
+    outline:none; border-color:var(--pink); box-shadow:0 0 0 3px rgba(231,154,168,.2);
+  }
+  .addTodoRow input[type=datetime-local]{
+    padding:7px;
+    border:1.5px solid var(--pink-line);
+    border-radius:10px;
+    font-size:13px;
+  }
+  .prio-chip{
+    padding:6px 12px;
+    border-radius:14px;
+    border:1.5px solid var(--pink-line);
+    background:white;
+    font-size:12.5px;
+    font-weight:600;
+  }
+  .prio-chip:hover{ transform:translateY(-1px); box-shadow:0 3px 8px rgba(201,107,125,.15); }
+  .prio-chip.selected[data-p="normal"]{background:#eee;border-color:#ccc;}
+  .prio-chip.selected[data-p="important"]{background:var(--pink);color:white;border-color:var(--pink-dark);}
+  .prio-chip.selected[data-p="emergency"]{background:var(--emergency);color:white;border-color:var(--emergency);}
+  .addTodoRow button{
+    background:var(--pink-dark);
+    color:white;
+    border:none;
+    border-radius:10px;
+    padding:9px 18px;
+    font-size:14px;
+    font-weight:600;
+  }
+  .addTodoRow button:hover{background:var(--emergency); transform:translateY(-1px); box-shadow:0 5px 12px rgba(201,107,125,.3);}
+
+  .todo{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    background:var(--pink-soft);
+    border:1.5px solid var(--pink-line);
+    border-radius:12px;
+    padding:10px 14px;
+    margin-bottom:9px;
+  }
+  .todo:hover{ transform:translateX(3px); box-shadow:0 4px 14px rgba(201,107,125,.14); }
+  .todo.important{border-color:var(--pink);}
+  .todo.emergency{border-color:var(--emergency);background:#fff0f1;}
+  .todo.done{opacity:.45;text-decoration:line-through;}
+  .todo input[type=checkbox]{transform:scale(1.25);accent-color:var(--pink-dark);cursor:pointer;}
+  .todo .txt{flex:1;font-size:14.5px;}
+  .todo .time{font-size:11.5px;color:var(--pink-dark);white-space:nowrap;font-weight:600;}
+  .badge{
+    font-size:10px;padding:2px 8px;border-radius:8px;color:white;font-weight:700;letter-spacing:.2px;
+  }
+  .badge.important{background:var(--pink);}
+  .badge.emergency{background:var(--emergency);}
+  .todo .del{
+    background:none;border:none;color:#c9a3ac;font-size:15px;padding:3px 6px;border-radius:6px;
+  }
+  .todo .del:hover{color:white;background:var(--emergency); transform:scale(1.1);}
+  .empty{color:#bbb;margin-top:20px;font-size:14px;}
+
+  /* ---------- Calendar Modal ---------- */
+  #calOverlay, #genericOverlay{
+    display:flex;
+    position:fixed;inset:0;
+    background:rgba(0,0,0,0);
+    align-items:center;justify-content:center;
+    z-index:80;
+    opacity:0;
+    pointer-events:none;
+    transition:opacity .25s var(--ease), background-color .25s var(--ease);
+  }
+  #calOverlay.open, #genericOverlay.open{
+    opacity:1;
+    pointer-events:auto;
+    background:rgba(30,20,20,.32);
+  }
+  #calBox, #genericBox{
+    background:white;
+    border-radius:16px;
+    border:1px solid var(--pink-line);
+    padding:20px;
+    width:340px;
+    box-shadow:0 20px 60px rgba(0,0,0,.25);
+    transform:scale(.9) translateY(14px);
+    transition:transform .3s var(--ease);
+  }
+  #calOverlay.open #calBox, #genericOverlay.open #genericBox{
+    transform:scale(1) translateY(0);
+  }
+  #calHead{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;}
+  #calHead button{background:none;border:none;font-size:16px;color:var(--pink-dark);padding:4px 10px;border-radius:8px;}
+  #calHead button:hover{background:var(--pink-soft);}
+  #calMonthLabel{font-size:16px;font-weight:700;color:var(--pink-dark);}
+  #calGrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;}
+  .calDow{font-size:10.5px;text-align:center;color:#bbb;font-weight:600;}
+  .calDay{
+    text-align:center;
+    padding:7px 0;
+    border-radius:8px;
+    font-size:13px;
+    position:relative;
+  }
+  .calDay:hover{background:var(--pink-soft); transform:scale(1.08);}
+  .calDay.today{border:1.5px solid var(--pink); font-weight:700;}
+  .calDay.hasTodo::after{
+    content:"";
+    position:absolute;bottom:2px;left:50%;transform:translateX(-50%);
+    width:5px;height:5px;border-radius:50%;background:var(--pink-dark);
+  }
+  .calDay.empty{visibility:hidden;}
+  #calClose{
+    margin-top:14px;width:100%;padding:9px;
+    background:var(--pink);color:white;border:none;border-radius:10px;
+    font-weight:600; font-size:13.5px;
+  }
+  #calClose:hover{background:var(--pink-dark);}
+
+  /* ---------- Generic modal (replaces prompt/confirm) ---------- */
+  #genericBox h3{margin:0 0 6px; font-size:16px; color:var(--pink-dark); font-weight:700;}
+  #genericBox p{margin:0 0 14px; font-size:13.5px; color:#7a6f68; line-height:1.4;}
+  #genericBox input[type=text]{
+    width:100%; padding:9px 12px; border:1.5px solid var(--pink-line); border-radius:10px;
+    font-size:14px; margin-bottom:14px; outline:none;
+  }
+  #genericBox input[type=text]:focus{ border-color:var(--pink); box-shadow:0 0 0 3px rgba(231,154,168,.2); }
+  #genericActions{ display:flex; gap:8px; justify-content:flex-end; }
+  #genericActions button{
+    padding:8px 16px; border-radius:9px; border:none; font-size:13.5px; font-weight:600;
+  }
+  #genericCancel{ background:#f1efec; color:#7a6f68; }
+  #genericCancel:hover{ background:#e6e3df; }
+  #genericConfirm{ background:var(--pink-dark); color:white; }
+  #genericConfirm:hover{ background:var(--emergency); transform:translateY(-1px); box-shadow:0 5px 12px rgba(201,107,125,.3); }
+  #genericConfirm.danger{ background:var(--emergency); }
+  #genericConfirm.danger:hover{ background:#b83f52; }
+
+  /* ---------- Toasts ---------- */
+  #toasts{
+    position:fixed;top:16px;right:16px;
+    display:flex;flex-direction:column;gap:8px;z-index:100;
+  }
+  .toast{
+    background:white;
+    border-left:4px solid var(--emergency);
+    border-radius:10px;
+    padding:10px 14px;
+    max-width:260px;
+    font-size:13.5px;
+    box-shadow:0 8px 24px rgba(0,0,0,.14);
+    animation:pop .3s var(--ease);
+  }
+  .toast.leaving{ animation:popOut .25s var(--ease-fast) forwards; }
+  @keyframes pop{from{transform:translateX(20px);opacity:0;}to{transform:translateX(0);opacity:1;}}
+  @keyframes popOut{from{transform:translateX(0);opacity:1;}to{transform:translateX(20px);opacity:0;}}
+
+  ::-webkit-scrollbar{ width:8px; height:8px; }
+  ::-webkit-scrollbar-thumb{ background:var(--pink-line); border-radius:8px; }
+  ::-webkit-scrollbar-thumb:hover{ background:var(--pink); }
+</style>
+</head>
+<body>
+
+<div id="sidebar">
+  <h1>threads</h1>
+  <div id="threadList"></div>
+  <button id="addThreadBtn">+ new thread</button>
+</div>
+
+<div id="main">
+  <div id="topbar">
+    <div class="clocks">
+      <div class="clock-card">
+        <div class="label">India</div>
+        <div class="time" id="clockIST">--:--:--</div>
+      </div>
+      <div id="extraClocks" style="display:contents;"></div>
+      <div class="tz-combo">
+        <input type="text" id="tzInput" placeholder="search a city or timezone..." autocomplete="off">
+        <div class="tz-dropdown" id="tzDropdown"></div>
+      </div>
+    </div>
+    <div style="display:flex;gap:10px;">
+      <button id="bellBtn">🔔<span id="bellCount" style="display:none;">0</span></button>
+      <button id="calBtn">📅 Calendar</button>
+    </div>
+  </div>
+
+  <div id="content">
+    <div id="threadTitle"></div>
+
+    <div class="addTodoRow">
+      <input type="text" id="newTodoText" placeholder="add a to-do...">
+      <input type="datetime-local" id="newTodoTime">
+      <div class="prio-chip selected" data-p="normal" onclick="pickPrio('normal')">normal</div>
+      <div class="prio-chip" data-p="important" onclick="pickPrio('important')">important</div>
+      <div class="prio-chip" data-p="emergency" onclick="pickPrio('emergency')">emergency</div>
+      <button onclick="addTodo()">add</button>
+    </div>
+
+    <div id="todoList"></div>
+  </div>
+</div>
+
+<div id="calOverlay">
+  <div id="calBox">
+    <div id="calHead">
+      <button onclick="calShift(-1)">◀</button>
+      <div id="calMonthLabel"></div>
+      <button onclick="calShift(1)">▶</button>
+    </div>
+    <div id="calGrid"></div>
+    <button id="calClose" onclick="closeCal()">close</button>
+  </div>
+</div>
+
+<div id="genericOverlay">
+  <div id="genericBox">
+    <h3 id="genericTitle"></h3>
+    <p id="genericMsg"></p>
+    <input type="text" id="genericInput" style="display:none;">
+    <div id="genericActions">
+      <button id="genericCancel">cancel</button>
+      <button id="genericConfirm">ok</button>
+    </div>
+  </div>
+</div>
+
+<div id="toasts"></div>
+
+<script>
+let data = { threads: {}, order: [], selected: null, worldClocks: [] };
+let currentPrio = 'normal';
+let calDate = new Date();
+const STORAGE_KEY = 'threads-todo-data';
+
+/* ---------- Storage: works as a Claude artifact (window.storage) AND
+   as a plain static page e.g. hosted on GitHub Pages (localStorage) ---------- */
+const hasArtifactStorage = (typeof window!=='undefined' && window.storage && typeof window.storage.get==='function');
+
+async function storageGet(key){
+  if(hasArtifactStorage){
+    try{ const r = await window.storage.get(key,false); return r ? r.value : null; }
+    catch(e){ return null; }
+  }
+  try{ return localStorage.getItem(key); }catch(e){ return null; }
+}
+async function storageSet(key,val){
+  if(hasArtifactStorage){
+    try{ await window.storage.set(key,val,false); return; }catch(e){}
+  }
+  try{ localStorage.setItem(key,val); }catch(e){}
+}
+
+/* ---------- Timezones ---------- */
+const FALLBACK_TIMEZONES = [
+  "Pacific/Midway","Pacific/Honolulu","America/Anchorage","America/Los_Angeles","America/Tijuana",
+  "America/Vancouver","America/Denver","America/Phoenix","America/Chicago","America/Mexico_City",
+  "America/New_York","America/Toronto","America/Bogota","America/Lima","America/Santiago",
+  "America/Sao_Paulo","America/Buenos_Aires","Atlantic/Azores","Europe/London","Europe/Dublin",
+  "Europe/Lisbon","Europe/Madrid","Europe/Paris","Europe/Amsterdam","Europe/Berlin","Europe/Rome",
+  "Europe/Zurich","Europe/Vienna","Europe/Warsaw","Europe/Prague","Europe/Athens","Europe/Helsinki",
+  "Europe/Bucharest","Europe/Istanbul","Europe/Moscow","Africa/Casablanca","Africa/Lagos",
+  "Africa/Cairo","Africa/Johannesburg","Africa/Nairobi","Asia/Jerusalem","Asia/Dubai",
+  "Asia/Tehran","Asia/Karachi","Asia/Kolkata","Asia/Kathmandu","Asia/Dhaka","Asia/Yangon",
+  "Asia/Bangkok","Asia/Jakarta","Asia/Singapore","Asia/Kuala_Lumpur","Asia/Manila",
+  "Asia/Shanghai","Asia/Hong_Kong","Asia/Taipei","Asia/Seoul","Asia/Tokyo","Asia/Vladivostok",
+  "Australia/Perth","Australia/Adelaide","Australia/Darwin","Australia/Brisbane",
+  "Australia/Sydney","Australia/Melbourne","Pacific/Guam","Pacific/Auckland","Pacific/Fiji",
+  "UTC"
+];
+function getAllTimezones(){
+  try{
+    if(Intl.supportedValuesOf){
+      const zones = Intl.supportedValuesOf('timeZone');
+      if(zones && zones.length) return zones;
+    }
+  }catch(e){}
+  return FALLBACK_TIMEZONES;
+}
+const ALL_TIMEZONES = getAllTimezones();
+
+// common city / country nicknames that don't literally appear in the IANA id,
+// so search feels natural ("mumbai", "nyc", "uk"...) not just technical.
+const TZ_ALIASES = {
+  "mumbai":"Asia/Kolkata","bombay":"Asia/Kolkata","bangalore":"Asia/Kolkata","bengaluru":"Asia/Kolkata",
+  "delhi":"Asia/Kolkata","new delhi":"Asia/Kolkata","chennai":"Asia/Kolkata","hyderabad":"Asia/Kolkata",
+  "pune":"Asia/Kolkata","india":"Asia/Kolkata",
+  "nyc":"America/New_York","new york city":"America/New_York","manhattan":"America/New_York",
+  "la":"America/Los_Angeles","los angeles":"America/Los_Angeles","sf":"America/Los_Angeles",
+  "san francisco":"America/Los_Angeles","silicon valley":"America/Los_Angeles","seattle":"America/Los_Angeles",
+  "beijing":"Asia/Shanghai","china":"Asia/Shanghai","shenzhen":"Asia/Shanghai","peking":"Asia/Shanghai",
+  "uk":"Europe/London","britain":"Europe/London","england":"Europe/London","great britain":"Europe/London",
+  "uae":"Asia/Dubai","emirates":"Asia/Dubai","abu dhabi":"Asia/Dubai",
+  "japan":"Asia/Tokyo","korea":"Asia/Seoul","south korea":"Asia/Seoul",
+  "germany":"Europe/Berlin","france":"Europe/Paris","italy":"Europe/Rome","spain":"Europe/Madrid",
+  "russia":"Europe/Moscow","brazil":"America/Sao_Paulo","canada":"America/Toronto",
+  "australia":"Australia/Sydney","hong kong":"Asia/Hong_Kong","hk":"Asia/Hong_Kong",
+  "vietnam":"Asia/Bangkok","philippines":"Asia/Manila","indonesia":"Asia/Jakarta",
+  "pakistan":"Asia/Karachi","bangladesh":"Asia/Dhaka","nepal":"Asia/Kathmandu",
+  "egypt":"Africa/Cairo","nigeria":"Africa/Lagos","south africa":"Africa/Johannesburg",
+  "mexico":"America/Mexico_City","argentina":"America/Buenos_Aires","chile":"America/Santiago",
+  "new zealand":"Pacific/Auckland","turkey":"Europe/Istanbul","israel":"Asia/Jerusalem",
+  "saudi":"Asia/Riyadh","saudi arabia":"Asia/Riyadh","qatar":"Asia/Qatar","doha":"Asia/Qatar"
+};
+
+function friendlyTzLabel(tz){
+  const parts = tz.split('/');
+  return (parts[parts.length-1] || tz).replace(/_/g,' ');
+}
+function tzOffsetLabel(tz){
+  try{
+    const parts = new Intl.DateTimeFormat('en-US',{timeZone:tz,timeZoneName:'shortOffset'}).formatToParts(new Date());
+    const off = parts.find(p=>p.type==='timeZoneName');
+    return off ? off.value : '';
+  }catch(e){ return ''; }
+}
+function searchTimezones(query){
+  const f = query.toLowerCase().trim();
+  if(!f) return ALL_TIMEZONES.slice(0,40);
+  const scored = [];
+  const aliasHit = Object.keys(TZ_ALIASES).find(k=>k.includes(f) || f.includes(k));
+  ALL_TIMEZONES.forEach(tz=>{
+    const hay = (tz + ' ' + friendlyTzLabel(tz)).toLowerCase().replace(/_/g,' ');
+    let score = -1;
+    if(hay.includes(f)) score = hay.indexOf(f)===0 ? 0 : 1;
+    if(aliasHit && TZ_ALIASES[aliasHit]===tz) score = -2;
+    if(score>-1 || score===-2) scored.push({tz,score});
+  });
+  scored.sort((a,b)=>a.score-b.score);
+  return scored.slice(0,40).map(s=>s.tz);
+}
+
+function uid(){ return Math.random().toString(36).slice(2,9); }
+
+async function loadData(){
+  try{
+    const raw = await storageGet(STORAGE_KEY);
+    if(raw){
+      data = JSON.parse(raw);
+      if(!data.worldClocks) data.worldClocks = [];
+    } else {
+      seedDefault();
+      await saveData();
+    }
+  } catch(e){
+    seedDefault();
+    await saveData();
+  }
+  if(!data.selected && data.order.length) data.selected = data.order[0];
+}
+
+function seedDefault(){
+  const t1 = uid(), t2 = uid();
+  data = {
+    threads:{
+      [t1]: { name:"Normal work", todos:[
+        { id:uid(), text:"x", time:null, prio:"normal", done:false, notified24:false, notified2:false },
+        { id:uid(), text:"y", time:null, prio:"normal", done:false, notified24:false, notified2:false }
+      ]},
+      [t2]: { name:"Game", todos:[
+        { id:uid(), text:"z", time:null, prio:"normal", done:false, notified24:false, notified2:false }
+      ]}
+    },
+    order:[t1,t2],
+    selected:t1,
+    worldClocks:['America/New_York']
+  };
+}
+
+async function saveData(){
+  await storageSet(STORAGE_KEY, JSON.stringify(data));
+}
+
+/* ---------- Generic modal helpers (replace native prompt/confirm) ---------- */
+function askModal({title, msg, needInput=false, placeholder='', danger=false, confirmLabel='ok'}){
+  return new Promise(resolve=>{
+    const overlay = document.getElementById('genericOverlay');
+    const box = document.getElementById('genericBox');
+    document.getElementById('genericTitle').textContent = title;
+    document.getElementById('genericMsg').textContent = msg || '';
+    document.getElementById('genericMsg').style.display = msg ? 'block' : 'none';
+    const input = document.getElementById('genericInput');
+    input.style.display = needInput ? 'block' : 'none';
+    input.value = '';
+    input.placeholder = placeholder;
+    const confirmBtn = document.getElementById('genericConfirm');
+    confirmBtn.textContent = confirmLabel;
+    confirmBtn.classList.toggle('danger', danger);
+
+    overlay.classList.add('open');
+    if(needInput) setTimeout(()=>input.focus(), 150);
+
+    function cleanup(result){
+      overlay.classList.remove('open');
+      confirmBtn.onclick = null;
+      document.getElementById('genericCancel').onclick = null;
+      input.onkeydown = null;
+      overlay.onclick = null;
+      resolve(result);
+    }
+    confirmBtn.onclick = ()=> cleanup(needInput ? (input.value.trim() || null) : true);
+    document.getElementById('genericCancel').onclick = ()=> cleanup(needInput ? null : false);
+    input.onkeydown = (e)=>{ if(e.key==='Enter') confirmBtn.click(); if(e.key==='Escape') document.getElementById('genericCancel').click(); };
+    overlay.onclick = (e)=>{ if(e.target.id==='genericOverlay') document.getElementById('genericCancel').click(); };
+    box.onclick = (e)=> e.stopPropagation();
+  });
+}
+
+/* ---------- Threads ---------- */
+function renderThreads(){
+  const el = document.getElementById('threadList');
+  el.innerHTML = '';
+  data.order.forEach(id=>{
+    const th = data.threads[id];
+    const div = document.createElement('div');
+    div.className = 'thread-item' + (id===data.selected ? ' active':'');
+    div.onclick = ()=>{ data.selected = id; renderAll(); };
+    div.innerHTML = `<span class="thread-name">${escapeHtml(th.name)}</span>
+      <span style="display:flex;align-items:center;">
+        <span class="thread-count">${th.todos.length}</span>
+        <button class="del-thread" title="delete thread">✕</button>
+      </span>`;
+    div.querySelector('.del-thread').onclick = (e)=>{ e.stopPropagation(); delThread(id); };
+    el.appendChild(div);
+  });
+}
+
+document.getElementById('addThreadBtn').onclick = async ()=>{
+  const name = await askModal({title:'New thread', needInput:true, placeholder:'e.g. Trip planning', confirmLabel:'create'});
+  if(!name) return;
+  const id = uid();
+  data.threads[id] = { name, todos:[] };
+  data.order.push(id);
+  data.selected = id;
+  await saveData();
+  renderAll();
+};
+
+async function delThread(id){
+  const ok = await askModal({title:'Delete thread?', msg:`"${data.threads[id].name}" and all its to-dos will be removed. This can't be undone.`, danger:true, confirmLabel:'delete'});
+  if(!ok) return;
+  delete data.threads[id];
+  data.order = data.order.filter(x=>x!==id);
+  if(data.selected===id) data.selected = data.order[0] || null;
+  await saveData();
+  renderAll();
+}
+
+/* ---------- Todos ---------- */
+function pickPrio(p){
+  currentPrio = p;
+  document.querySelectorAll('.prio-chip').forEach(c=>{
+    c.classList.toggle('selected', c.dataset.p===p);
+  });
+}
+
+async function addTodo(){
+  if(!data.selected) return;
+  const textEl = document.getElementById('newTodoText');
+  const timeEl = document.getElementById('newTodoTime');
+  const text = textEl.value.trim();
+  if(!text) return;
+  data.threads[data.selected].todos.push({
+    id: uid(), text, time: timeEl.value || null, prio: currentPrio,
+    done:false, notified24:false, notified2:false
+  });
+  textEl.value=''; timeEl.value=''; pickPrio('normal');
+  await saveData();
+  renderAll();
+}
+
+async function toggleDone(tid){
+  const t = data.threads[data.selected].todos.find(x=>x.id===tid);
+  t.done = !t.done;
+  await saveData();
+  renderTodos();
+  renderThreads();
+}
+
+async function delTodo(tid){
+  const th = data.threads[data.selected];
+  const el = document.querySelector(`.todo[data-id="${tid}"]`);
+  if(el){
+    el.classList.add('removing');
+    await new Promise(r=>setTimeout(r,260));
+  }
+  th.todos = th.todos.filter(x=>x.id!==tid);
+  await saveData();
+  renderAll();
+}
+
+function renderTodos(){
+  const title = document.getElementById('threadTitle');
+  const list = document.getElementById('todoList');
+  list.innerHTML = '';
+  if(!data.selected){
+    title.textContent='';
+    list.innerHTML = '<div class="empty">no threads yet — create one on the left to get started.</div>';
+    return;
+  }
+  const th = data.threads[data.selected];
+  title.textContent = th.name;
+
+  const sorted = [...th.todos].sort((a,b)=>{
+    if(a.time && b.time) return new Date(a.time)-new Date(b.time);
+    if(a.time) return -1;
+    if(b.time) return 1;
+    return 0;
+  });
+
+  if(sorted.length===0){
+    list.innerHTML = '<div class="empty">nothing here yet — add your first to-do above.</div>';
+    return;
+  }
+
+  sorted.forEach(t=>{
+    const div = document.createElement('div');
+    div.className = 'todo' + (t.done?' done':'') + (t.prio==='important'?' important':'') + (t.prio==='emergency'?' emergency':'');
+    div.dataset.id = t.id;
+    const timeStr = t.time ? new Date(t.time).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}) : '';
+    const badge = t.prio==='important' ? '<span class="badge important">important</span>' :
+                  t.prio==='emergency' ? '<span class="badge emergency">emergency</span>' : '';
+    div.innerHTML = `
+      <input type="checkbox" ${t.done?'checked':''}>
+      <span class="txt">${escapeHtml(t.text)}</span>
+      ${badge}
+      <span class="time">${timeStr}</span>
+      <button class="del">✕</button>`;
+    div.querySelector('input[type=checkbox]').onchange = ()=> toggleDone(t.id);
+    div.querySelector('.del').onclick = ()=> delTodo(t.id);
+    list.appendChild(div);
+  });
+}
+
+function escapeHtml(s){
+  return s.replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+/* ---------- Clocks ---------- */
+function renderExtraClocks(){
+  const wrap = document.getElementById('extraClocks');
+  wrap.innerHTML = '';
+  data.worldClocks.forEach(tz=>{
+    const card = document.createElement('div');
+    card.className = 'clock-card';
+    card.innerHTML = `
+      <button class="remove-clock" title="remove">✕</button>
+      <div class="label">${friendlyTzLabel(tz)}</div>
+      <div class="time" data-tz="${tz}">--:--:--</div>`;
+    card.querySelector('.remove-clock').onclick = async ()=>{
+      data.worldClocks = data.worldClocks.filter(z=>z!==tz);
+      await saveData();
+      renderExtraClocks();
+    };
+    wrap.appendChild(card);
+  });
+}
+
+function populateTzSearch(){
+  const input = document.getElementById('tzInput');
+  const dropdown = document.getElementById('tzDropdown');
+
+  function renderOptions(filter){
+    const matches = searchTimezones(filter);
+    dropdown.innerHTML = '';
+    if(matches.length===0){
+      dropdown.innerHTML = '<div class="tz-option none">no match — try a city, country, or timezone name</div>';
+      return;
+    }
+    matches.forEach(tz=>{
+      const opt = document.createElement('div');
+      opt.className='tz-option';
+      const already = data.worldClocks.includes(tz);
+      opt.innerHTML = `<span class="city">${friendlyTzLabel(tz)}${already?' ✓':''}</span><span class="off">${tzOffsetLabel(tz)}</span>`;
+      opt.onclick = async ()=>{
+        if(!data.worldClocks.includes(tz)){
+          data.worldClocks.push(tz);
+          await saveData();
+          renderExtraClocks();
+          updateClocks();
+        }
+        input.value = '';
+        dropdown.classList.remove('open');
+      };
+      dropdown.appendChild(opt);
+    });
+  }
+
+  input.addEventListener('focus', ()=>{
+    renderOptions(input.value);
+    dropdown.classList.add('open');
+  });
+  input.addEventListener('input', ()=>{
+    renderOptions(input.value);
+    dropdown.classList.add('open');
+  });
+  document.addEventListener('click', (e)=>{
+    if(!e.target.closest('.tz-combo')) dropdown.classList.remove('open');
+  });
+}
+
+function updateClocks(){
+  const now = new Date();
+  document.getElementById('clockIST').textContent =
+    now.toLocaleTimeString('en-IN', { timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit', second:'2-digit' });
+  document.querySelectorAll('#extraClocks .time[data-tz]').forEach(el=>{
+    el.textContent = now.toLocaleTimeString('en-US', { timeZone: el.dataset.tz, hour:'2-digit', minute:'2-digit', second:'2-digit' });
+  });
+}
+
+/* ---------- Calendar ---------- */
+function openCal(){
+  document.getElementById('calOverlay').classList.add('open');
+  renderCal();
+}
+function closeCal(){
+  document.getElementById('calOverlay').classList.remove('open');
+}
+function calShift(n){
+  calDate.setMonth(calDate.getMonth()+n);
+  renderCal();
+}
+function renderCal(){
+  const grid = document.getElementById('calGrid');
+  grid.innerHTML='';
+  const y = calDate.getFullYear(), m = calDate.getMonth();
+  document.getElementById('calMonthLabel').textContent =
+    calDate.toLocaleString('default',{month:'long', year:'numeric'});
+
+  ['S','M','T','W','T','F','S'].forEach(d=>{
+    const el = document.createElement('div');
+    el.className='calDow'; el.textContent=d;
+    grid.appendChild(el);
+  });
+
+  const firstDow = new Date(y,m,1).getDay();
+  const daysInMonth = new Date(y,m+1,0).getDate();
+
+  const todoDates = new Set();
+  Object.values(data.threads).forEach(th=>{
+    th.todos.forEach(t=>{
+      if(t.time){
+        const d = new Date(t.time);
+        todoDates.add(`${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`);
+      }
+    });
+  });
+
+  for(let i=0;i<firstDow;i++){
+    const el = document.createElement('div');
+    el.className='calDay empty';
+    grid.appendChild(el);
+  }
+  const today = new Date();
+  for(let d=1; d<=daysInMonth; d++){
+    const el = document.createElement('div');
+    el.className='calDay';
+    if(todoDates.has(`${y}-${m}-${d}`)) el.classList.add('hasTodo');
+    if(y===today.getFullYear() && m===today.getMonth() && d===today.getDate()) el.classList.add('today');
+    el.textContent = d;
+    grid.appendChild(el);
+  }
+}
+document.getElementById('calBtn').onclick = openCal;
+document.getElementById('calOverlay').addEventListener('click', (e)=>{
+  if(e.target.id==='calOverlay') closeCal();
+});
+
+/* ---------- Reminders ---------- */
+let toastCount = 0;
+function showToast(msg){
+  const box = document.getElementById('toasts');
+  const el = document.createElement('div');
+  el.className='toast';
+  el.textContent = msg;
+  box.appendChild(el);
+  toastCount++;
+  updateBell();
+  setTimeout(()=>{
+    el.classList.add('leaving');
+    setTimeout(()=>el.remove(), 260);
+  }, 8000);
+}
+function updateBell(){
+  const c = document.getElementById('bellCount');
+  if(toastCount>0){ c.style.display='flex'; c.textContent = toastCount; }
+}
+document.getElementById('bellBtn').onclick = ()=>{ toastCount=0; document.getElementById('bellCount').style.display='none'; };
+
+async function checkReminders(){
+  const now = new Date();
+  let changed = false;
+  for(const th of Object.values(data.threads)){
+    for(const t of th.todos){
+      if(t.done || !t.time || t.prio==='normal') continue;
+      const due = new Date(t.time);
+      const hoursLeft = (due-now)/3600000;
+      if(!t.notified24 && hoursLeft<=24 && hoursLeft>23.5){
+        showToast(`⏰ "${t.text}" is due in ~24 hours`);
+        t.notified24 = true; changed = true;
+      }
+      if(!t.notified2 && hoursLeft<=2 && hoursLeft>1.5){
+        showToast(`🚨 "${t.text}" is due in ~2 hours!`);
+        t.notified2 = true; changed = true;
+      }
+    }
+  }
+  if(changed) await saveData();
+}
+
+/* ---------- Init ---------- */
+async function renderAll(){
+  renderThreads();
+  renderTodos();
+}
+
+(async function init(){
+  await loadData();
+  renderExtraClocks();
+  populateTzSearch();
+  updateClocks();
+  setInterval(updateClocks, 1000);
+  renderAll();
+  checkReminders();
+  setInterval(checkReminders, 60000);
+})();
+</script>
+</body>
+</html>
